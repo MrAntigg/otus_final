@@ -1,0 +1,46 @@
+{{ if eq .Status "firing" }}
+🚨 Alertmanager 🚨
+--
+🔖 Alertname: {{ .GroupLabels.alertname }}
+
+{{ if eq .CommonLabels.severity "critical" }}
+🔴 Severity: critical
+{{ else if eq .CommonLabels.severity "warning" }}
+🟡 Severity: warning
+{{ end }}
+
+💻 Instance: {{ if .Alerts }}{{ (index .Alerts 0).Labels.instance }}{{ end }}
+
+📌 Summary:
+{{ range .Alerts }}
+- {{ .Annotations.summary }}
+{{ end }}
+
+📝 Description:
+{{ range .Alerts }}
+- {{ .Annotations.description }}
+{{ end }}
+
+{{ else if eq .Status "resolved" }}
+✅ Alertmanager: Resolved ✅
+--
+🔖 Alertname: {{ .GroupLabels.alertname }}
+
+{{ if eq .CommonLabels.severity "critical" }}
+🔴 Severity: critical
+{{ else if eq .CommonLabels.severity "warning" }}
+🟡 Severity: warning
+{{ end }}
+
+💻 Instance: {{ if .Alerts }}{{ (index .Alerts 0).Labels.instance }}{{ end }}
+
+📌 Summary:
+{{ range .Alerts }}
+- {{ .Annotations.summary }}
+{{ end }}
+
+📝 Description:
+{{ range .Alerts }}
+- {{ .Annotations.description }}
+{{ end }}
+{{ end }}

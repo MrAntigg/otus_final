@@ -1,0 +1,420 @@
+//Метрики
+//Метрики хоста
+discovery.relabel "integrations_node_exporter" {
+  targets = prometheus.exporter.unix.integrations_node_exporter.targets
+
+  rule {
+    // Set the instance label to the hostname of the machine
+    target_label = "instance"
+    replacement  = constants.hostname
+  }
+
+  rule {
+    // Set a standard job name for all node_exporter metrics
+    target_label = "job"
+    replacement = "integrations/node_exporter"
+  }
+}
+
+prometheus.exporter.unix "integrations_node_exporter" {
+  disable_collectors = ["ipvs", "btrfs", "infiniband", "xfs", "zfs", "fibrechannel"]
+  enable_collectors = ["meminfo"]
+
+  filesystem {
+    fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|tmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs)$"
+    mount_points_exclude = "^/(dev|proc|run/credentials/.+|sys|var/lib/docker/.+)($|/)"
+    mount_timeout        = "5s"
+  }
+
+  netclass {
+    ignored_devices = "^(veth.*|cali.*|[a-f0-9]{15})$"
+  }
+
+  netdev {
+    // Exclude virtual and container network interfaces from device metrics
+    device_exclude = "^(veth.*|cali.*|[a-f0-9]{15})$"
+  }
+
+}
+
+prometheus.scrape "integrations_node_exporter" {
+scrape_interval = "15s"
+  targets    = discovery.relabel.integrations_node_exporter.output
+  forward_to = [prometheus.remote_write.prod.receiver]
+}
+
+{% if 'postgresql' in group_names %}
+//Метрики pgpro_1c
+discovery.relabel "pgpro_1c" {
+  targets = prometheus.exporter.postgres.pgpro_1c.targets
+
+  rule {
+    target_label = "instance"
+    replacement  = constants.hostname + "-1c"
+  }
+
+}
+
+prometheus.exporter.postgres "pgpro_1c" {
+  data_source_names = [
+    "postgresql://{{ postgres_user }}:{{ postgres_user_password }}@localhost:5432/postgres?sslmode=disable",
+  ]
+
+  enabled_collectors = [
+    "database",
+    "database_wraparound",
+    "locks",
+    "long_running_transactions",
+    "postmaster",
+    "process_idle",
+    "replication",
+    "replication_slot",
+    "stat_activity_autovacuum",
+    "stat_bgwriter",
+    "stat_checkpointer",
+    "stat_database",
+//    "stat_statements",
+    "stat_user_tables",
+    "statio_user_indexes",
+    "statio_user_tables",
+    "wal",
+  ]
+
+  autodiscovery {
+    enabled           = true
+    database_denylist = ["template0", "template1",]
+  }
+}
+
+prometheus.scrape "pgpro_1c" {
+  targets    = discovery.relabel.pgpro_1c.output
+  forward_to = [prometheus.remote_write.prod.receiver]
+}
+
+//Логи pgpro_1c
+local.file_match "logs_integrations_postgres_exporter_1c" {
+  path_targets = [{
+    __address__ = "localhost",
+    __path__    = "/var/log/pgpro/pgpro-isu-1c-*.json",
+    instance    = constants.hostname + "-1c",
+    job         = "integrations/postgres_exporter",
+  }]
+}
+
+loki.source.file "logs_integrations_postgres_exporter_1c" {
+  targets    = local.file_match.logs_integrations_postgres_exporter_1c.targets
+  forward_to = [loki.process.logs_processor_1c.receiver]
+}
+
+loki.process "logs_processor_1c" {
+  forward_to = [loki.write.loki.receiver]
+
+  stage.json {
+    expressions = {
+      ts          = "timestamp",
+      user        = "user",
+      database    = "dbname",
+      level       = "error_severity",
+      message     = "message",
+
+    }
+  }
+
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339"
+  }
+
+  stage.labels {
+    values = {
+      level = "level",
+      user = "user",
+      database = "database",
+    }
+  }
+
+  stage.output {
+    source = "message"
+  }
+}
+
+//Метрики pgpro_services
+discovery.relabel "pgpro_services" {
+  targets = prometheus.exporter.postgres.pgpro_services.targets
+
+  rule {
+    target_label = "instance"
+    replacement  = constants.hostname + "-services"
+  }
+
+}
+
+prometheus.exporter.postgres "pgpro_services" {
+  data_source_names = [
+    "postgresql://{{ postgres_user }}:{{ postgres_user_password }}@localhost:5433/postgres?sslmode=disable",
+  ]
+
+  enabled_collectors = [
+    "database",
+    "database_wraparound",
+    "locks",
+    "long_running_transactions",
+    "postmaster",
+    "process_idle",
+    "replication",
+    "replication_slot",
+    "stat_activity_autovacuum",
+    "stat_bgwriter",
+    "stat_checkpointer",
+    "stat_database",
+//    "stat_statements",
+    "stat_user_tables",
+    "statio_user_indexes",
+    "statio_user_tables",
+    "wal",
+  ]
+
+  autodiscovery {
+    enabled           = true
+    database_denylist = ["template0", "template1",]
+  }
+}
+
+prometheus.scrape "pgpro_services" {
+  targets    = discovery.relabel.pgpro_services.output
+  forward_to = [prometheus.remote_write.prod.receiver]
+}
+
+//Логи pgpro_services
+local.file_match "logs_integrations_postgres_exporter_services" {
+  path_targets = [{
+    __address__ = "localhost",
+    __path__    = "/var/log/pgpro/pgpro-isu-services-*.json",
+    instance    = constants.hostname + "-services",
+    job         = "integrations/postgres_exporter",
+  }]
+}
+
+loki.source.file "logs_integrations_postgres_exporter_services" {
+  targets    = local.file_match.logs_integrations_postgres_exporter_services.targets
+  forward_to = [loki.process.logs_processor_services.receiver]
+}
+
+loki.process "logs_processor_services" {
+  forward_to = [loki.write.loki.receiver]
+
+  stage.json {
+    expressions = {
+      ts          = "timestamp",
+      user        = "user",
+      database    = "dbname",
+      level       = "error_severity",
+      message     = "message",
+
+    }
+  }
+
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339"
+  }
+
+  stage.labels {
+    values = {
+      level = "level",
+      user = "user",
+      database = "database",
+    }
+  }
+
+  stage.output {
+    source = "message"
+  }
+}
+
+//PgBouncer
+//Логи
+local.file_match "logs_integrations_integrations_pgbouncer" {
+	path_targets = [{
+		__address__       = "localhost",
+		__path__          = "/var/log/pgbouncer/pgbouncer.log",
+		instance          = "{{ ansible_hostname }}:9127",
+		job               = "integrations/pgbouncer",
+		pgbouncer_cluster = "pgpro-isu-cluster",
+	}]
+}
+
+loki.process "logs_integrations_integrations_pgbouncer" {
+	forward_to = [loki.write.loki.receiver]
+
+	stage.multiline {
+		firstline     = "\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}"
+		max_lines     = 0
+		max_wait_time = "3s"
+	}
+
+	stage.regex {
+		expression = "\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3} \\w+ \\[\\d+\\] (?P<level>LOG|ERROR|WARNING|INFO|DEBUG) .*"
+	}
+
+	stage.labels {
+		values = {
+			level = null,
+		}
+	}
+}
+
+loki.source.file "logs_integrations_integrations_pgbouncer" {
+	targets    = local.file_match.logs_integrations_integrations_pgbouncer.targets
+	forward_to = [loki.process.logs_integrations_integrations_pgbouncer.receiver]
+}
+
+//Метрики
+prometheus.scrape "metrics_integrations_integrations_pgbouncer" {
+	targets = [{
+		__address__       = "{{ ansible_hostname }}:9127",
+		pgbouncer_cluster = "pgpro-isu-cluster",
+	}]
+	forward_to = [prometheus.remote_write.prod.receiver]
+	job_name   = "integrations/pgbouncer"
+}
+
+//Patroni
+//Метрики
+//patroni-1c
+discovery.relabel "metrics_integrations_patroni_1c" {
+	targets = [{
+		__address__ = "{{ ansible_hostname }}:8008",
+	}]
+
+	rule {
+		target_label = "instance"
+		replacement  = constants.hostname + "-1c"
+	}
+}
+
+prometheus.scrape "metrics_integrations_patroni_1c" {
+	targets    = discovery.relabel.metrics_integrations_patroni_1c.output
+	forward_to = [prometheus.remote_write.prod.receiver]
+	job_name   = "integrations/patroni"
+}
+
+//patroni-services
+discovery.relabel "metrics_integrations_patroni_services" {
+	targets = [{
+		__address__ = "{{ ansible_hostname }}:8009",
+	}]
+
+	rule {
+		target_label = "instance"
+		replacement  = constants.hostname + "-services"
+	}
+}
+
+prometheus.scrape "metrics_integrations_patroni_services" {
+	targets    = discovery.relabel.metrics_integrations_patroni_services.output
+	forward_to = [prometheus.remote_write.prod.receiver]
+	job_name   = "integrations/patroni"
+}
+
+{% endif %}
+
+//HAProxy
+//Метрики HAProxy
+discovery.relabel "metrics_integrations_integrations_haproxy" {
+	targets = [{
+		__address__ = "{{ ansible_default_ipv4.address }}:7000",
+	}]
+
+	rule {
+		target_label = "instance"
+		replacement  = constants.hostname
+	}
+}
+
+prometheus.scrape "metrics_integrations_integrations_haproxy" {
+	targets    = discovery.relabel.metrics_integrations_integrations_haproxy.output
+	forward_to = [prometheus.remote_write.prod.receiver]
+	job_name   = "integrations/haproxy"
+}
+
+//Логи HAProxy
+local.file_match "logs_integrations_integrations_haproxy" {
+  path_targets = [{
+    __address__       = "localhost",
+    __path__          = "/var/log/haproxy.log",
+    instance          = constants.hostname,
+    job               = "integrations/haproxy",
+  }]
+}
+
+loki.process "logs_integrations_integrations_haproxy" {
+  forward_to = [loki.write.loki.receiver]
+
+  stage.multiline {
+    firstline     = `\w{3} \d{1,2} \d{2}:\d{2}:\d{2}`
+    max_lines     = 0
+    max_wait_time = "3s"
+  }
+
+  stage.regex {
+    expression = `(?i)(?P<level>error|warning|notice|info|debug)`
+    source     = "message"
+  }
+
+  stage.regex {
+    expression = `(?P<client_ip>[\d.]+):(?P<client_port>\d+) \[(?P<timestamp>[^\]]+)\] (?P<frontend>[\w\-_]+) (?P<backend>[^ ]+) (?P<time_queue>\d+)\/(?P<time_connect>\d+)\/(?P<time_total>\d+) (?P<bytes_read>\d+) (?P<termination_state>[^ ]+) (?P<actconn>\d+)\/(?P<feconn>\d+)\/(?P<beconn>\d+)\/(?P<srv_conn>\d+)\/(?P<retries>\d+) (?P<srv_queue>\d+)\/(?P<backend_queue>\d+)`
+    source     = "message"
+  }
+
+  stage.timestamp {
+    source = "timestamp"
+    format = "02/Jan/2006:15:04:05.000"
+    location = "Local"
+  }
+
+  stage.labels {
+    values = {
+      level = null,
+    }
+  }
+
+}
+
+loki.source.file "logs_integrations_haproxy" {
+  targets    = local.file_match.logs_integrations_integrations_haproxy.targets
+  forward_to = [loki.process.logs_integrations_integrations_haproxy.receiver]
+  tail_from_end = true
+}
+
+//ETCD
+discovery.relabel "metrics_integrations_integrations_etcd" {
+	targets = [{
+		__address__ = "localhost:2379",
+	}]
+
+	rule {
+		target_label = "instance"
+		replacement  = constants.hostname
+	}
+}
+
+prometheus.scrape "metrics_integrations_integrations_etcd" {
+	targets    = discovery.relabel.metrics_integrations_integrations_etcd.output
+	forward_to = [prometheus.remote_write.prod.receiver]
+	job_name   = "integrations/etcd"
+}
+
+//Отправка метрик
+prometheus.remote_write "prod" {
+  endpoint {
+    url = "{{ PROMETHEUS_URL }}"
+  }
+}
+
+//Отправка логов
+loki.write "loki" {
+  endpoint {
+    url = "{{ GRAFANA_LOKI_URL }}"
+  }
+}
